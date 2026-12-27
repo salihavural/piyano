@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Piyano Oyunu</title>
+<style>
+  *{box-sizing:border-box}
+  :root{--zemin:#fff8f1;--koyu:#4a3350;--nota:#ec7fa6}
+  body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--zemin);color:var(--koyu);font:600 17px ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 18px}
+  h1{font-size:22px;margin:0 auto 0 0}
+  button,select{font:inherit;color:#fff;background:var(--koyu);border:0;border-radius:12px;padding:10px 16px;cursor:pointer}
+  button:focus-visible,select:focus-visible{outline:3px solid #2f7fd1}
+  button.ana{background:var(--nota);color:var(--yazi,#fff)}
+  button.acik{background:#4fc37a;color:#0d2229}
+  #durum{padding:0 18px 8px;min-height:32px}
+  #sahne{flex:1;min-height:0;position:relative}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  #secim{position:fixed;inset:0;z-index:5;overflow:auto;background:#fff8f1;color:#4a3350;display:flex;flex-direction:column;align-items:center;gap:clamp(12px,3vh,32px);padding:20px}
+  #secim::before,#secim::after{content:"";margin:auto}
+  #secim[hidden]{display:none}
+  #secim h2{font-size:clamp(26px,4vw,42px);margin:0;text-align:center}
+  #kartlar{display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(10px,2vw,28px)}
+  .oyuncu{display:flex;flex-direction:column;align-items:center;gap:12px}
+  .kart{--en:clamp(130px,min(21vw,46vh),250px);width:var(--en);padding:calc(var(--en)*.08) 8px;border-radius:32px;display:flex;flex-direction:column;align-items:center;gap:calc(var(--en)*.06);font-size:calc(var(--en)*.095);font-weight:700;transition:transform .15s}
+  .kart:hover{transform:translateY(-6px)}
+  .resim{flex:none;width:calc(var(--en)*.62);height:calc(var(--en)*.62);border-radius:50%;background:#fff center/cover;display:grid;place-items:center;font-size:calc(var(--en)*.34);border:6px solid #fff}
+  .fotosec{font-size:15px;background:none;color:#4a3350;text-decoration:underline;padding:6px 10px}
+  #yuz{width:44px;height:44px;font-size:24px;border-width:3px}
+  #kimlik{display:flex;align-items:center;gap:12px;margin-right:auto}
+  h1{margin:0!important}
+  #menu{display:none}
+  /* Telefon ve alçak ekranlar: küçük düğmeler, çalarken yalnızca gerekenler */
+  @media (max-height:520px),(max-width:600px){
+    body{padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);user-select:none;-webkit-user-select:none}
+    header{gap:6px;padding:6px 10px}
+    header button,header select{font-size:14px;padding:8px 10px;border-radius:9px}
+    header select{max-width:190px}
+    h1{font-size:16px}
+    #yuz{width:30px;height:30px;font-size:16px;border-width:2px}
+    #kimlik{gap:8px}
+    #durum{font-size:14px;padding:0 10px 4px;min-height:22px}
+    .caliyor header{flex-wrap:nowrap}
+    .caliyor header>:not(#kimlik,#menu,#basla,#dinle){display:none}
+    .caliyor #menu{display:block}
+    .caliyor:not(.dinliyor) #dinle,.dinliyor #basla,.dinliyor #menu{display:none!important}
+  }
+  @media (max-height:520px){.caliyor #durum{position:absolute;z-index:2;top:12px;left:50%;transform:translateX(-50%);padding:0;max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  @media (prefers-reduced-motion:reduce){.kart{transition:none}}
+</style>
+</head>
+<body>
+<div id="secim"><h2>Bugün kim çalıyor?</h2><div id="kartlar"><p style="max-width:420px;text-align:center">İsimler çıkmıyorsa bu dosyayı Chrome ya da Safari ile aç. Önizlemede oyun çalışmaz.</p></div><div><button id="paketAl" class="fotosec">Aile paketi yükle</button><button id="hediye" class="fotosec" hidden>Aile paketini indir</button></div><p id="paketDurum" role="status" style="margin:0;font-size:15px;min-height:20px"></p><input type="file" id="paketDosya" accept=".json,.html,application/json,text/html" hidden></div>
+<input type="file" id="dosya" accept="image/*" hidden>
+<header>
+  <div id="kimlik"><div id="yuz" class="resim"></div><h1 id="baslik"></h1></div>
+  <button id="degis">Oyuncu değiştir</button>
+  <select id="sarki" aria-label="Şarkı"></select>
+  <select id="mod" aria-label="Oyun modu">
+    <option value="bekle">Beni bekle</option>
+    <option value="akis">Ritimle çal</option>
+  </select>
+  <select id="hiz" aria-label="Hız">
+    <option value="50">Yavaş</option><option value="75" selected>Normal</option><option value="100">Hızlı</option>
+  </select>
+  <select id="oktav" aria-label="Klavye genişliği"><option value="0">2 oktav</option><option value="12">4 oktav</option></select>
+  <button id="test">Piyano testi</button>
+  <button id="dinle">Dinle</button>
+  <button id="yukle">Şarkı yükle</button><input type="file" id="midiDosya" accept=".mid,.midi,.mxl,.musicxml,.xml" hidden>
+  <button id="mik">Mikrofonu aç</button>
+  <button id="midi">Kabloyla bağlan</button>
+  <button id="menu">Menü</button>
+  <button id="basla" class="ana">Başla</button>
+</header>
+<div id="durum" role="status">Mikrofonu aç ya da piyanoyu kabloyla bağla, sonra Başla'ya bas.</div>
+<div id="sahne"><canvas id="c"></canvas></div>
+
+<script>
+const SURUM = "27.12.2026";   // her güncellemede değiştir; giriş ekranında görünür
+/* ============ 1) AYARLAR: burayı kendine göre değiştir ============ */
+// İsimler ve fotoğraflar bu sayfada DEĞİL, aile paketindedir. Paket yüklenince tarayıcıda saklanır.
+let AILE={};try{AILE=JSON.parse(localStorage.getItem("aile")||"{}");}catch(e){}
+const OYUNCULAR = AILE.oyuncular || [
+  {ad:"Oyuncu 1", resim:"🐰", zemin:"#efe8fa", kart:"#d9caf2", koyu:"#47327a", nota:"#a98be0", sonra:"#d6c8f0", yazi:"#2c1c52"},
+  {ad:"Oyuncu 2", resim:"🐻", zemin:"#e1f0fb", kart:"#bcdcf4", koyu:"#23486b", nota:"#62aee8", sonra:"#b4d8f3", yazi:"#12304a"}
+];
+
+// Her nota: [nota adı, kaç vuruş]. C=Do D=Re E=Mi F=Fa G=Sol A=La B=Si, sayı = oktav (C4 = orta Do)
+// Notanın önüne [Am] gibi yazarsan akor adı ekranın solunda görünür. Diyez için: G#4
+const SARKILAR = {
+  "Üsküdar'a Gider İken (ilk kısım)": "A4 1.5,E5 0.5,E5 1,E5 1,F5 0.5,E5 0.5,F5 0.5,G5 0.5,E5 1,E5 1,D5 1,D5 0.5,D5 0.5,C5 1,D5 1,E5 4,A4 1.5,E5 0.5,E5 1,E5 1,F5 0.5,E5 0.5,F5 0.5,G5 0.5,E5 1,E5 1,D5 1,D5 0.5,D5 0.5,C5 1,D5 1,E5 4,A4 1.5,B4 0.5,C5 1,D5 1,E5 0.5,F5 0.5,E5 0.5,D5 0.5,C5 0.5,B4 0.5,A4 1,B4 0.5,D5 0.5,C5 0.5,B4 0.5,B4 0.5,A4 0.5,G#4 0.5,A4 0.5,B4 4,A4 1.5,B4 0.5,C5 1,D5 1,E5 0.5,F5 0.5,E5 0.5,D5 0.5,C5 0.5,B4 0.5,A4 1,B4 0.5,D5 0.5,C5 0.5,B4 0.5,B4 0.5,A4 0.5,G#4 0.5,A4 0.5,A4 4",
+  "Üsküdar'a Gider İken (tamamı)": "A4 1.5,E5 0.5,E5 1,E5 1,F5 0.5,E5 0.5,F5 0.5,G5 0.5,E5 1,E5 1,D5 1,D5 0.5,D5 0.5,C5 1,D5 1,E5 4,A4 1.5,E5 0.5,E5 1,E5 1,F5 0.5,E5 0.5,F5 0.5,G5 0.5,E5 1,E5 1,D5 1,D5 0.5,D5 0.5,C5 1,D5 1,E5 4,A4 1.5,B4 0.5,C5 1,D5 1,E5 0.5,F5 0.5,E5 0.5,D5 0.5,C5 0.5,B4 0.5,A4 1,B4 0.5,D5 0.5,C5 0.5,B4 0.5,B4 0.5,A4 0.5,G#4 0.5,A4 0.5,B4 4,A4 1.5,B4 0.5,C5 1,D5 1,E5 0.5,F5 0.5,E5 0.5,D5 0.5,C5 0.5,B4 0.5,A4 1,B4 0.5,D5 0.5,C5 0.5,B4 0.5,B4 0.5,A4 0.5,G#4 0.5,A4 0.5,A4 4,A4 1.5,E5 0.5,E5 1,E5 1,F5 0.5,E5 0.5,F5 0.5,G5 0.5,E5 1,E5 1,D5 1,D5 1,C5 1,D5 1,E5 4,A4 1.5,E5 0.5,E5 1,E5 1,F5 0.5,E5 0.5,F5 0.5,G5 0.5,E5 1,E5 1,D5 1,D5 1,C5 1,D5 1,E5 4,A4 1.5,B4 0.5,C5 1,D5 1,E5 0.5,F5 0.5,E5 0.5,D5 0.5,C5 0.5,B4 0.5,A4 1,B4 0.5,D5 0.5,C5 0.5,B4 0.5,B4 0.5,A4 0.5,G#4 0.5,A4 0.5,B4 4,A4 1.5,B4 0.5,C5 1,D5 1,E5 0.5,F5 0.5,E5 0.5,D5 0.5,C5 0.5,B4 0.5,A4 1,B4 0.5,D5 0.5,C5 0.5,B4 0.5,B4 0.5,A4 0.5,G#4 0.5,A4 0.5,A4 4",
+  "Daha Dün Annemizin": "C4 1,C4 1,G4 1,G4 1,A4 1,A4 1,G4 2,F4 1,F4 1,E4 1,E4 1,D4 1,D4 1,C4 2,G4 1,G4 1,F4 1,F4 1,E4 1,E4 1,D4 2,G4 1,G4 1,F4 1,F4 1,E4 1,E4 1,D4 2,C4 1,C4 1,G4 1,G4 1,A4 1,A4 1,G4 2,F4 1,F4 1,E4 1,E4 1,D4 1,D4 1,C4 2",
+  "Neşeye Övgü": "E4 1,E4 1,F4 1,G4 1,G4 1,F4 1,E4 1,D4 1,C4 1,C4 1,D4 1,E4 1,E4 1.5,D4 0.5,D4 2,E4 1,E4 1,F4 1,G4 1,G4 1,F4 1,E4 1,D4 1,C4 1,C4 1,D4 1,E4 1,D4 1.5,C4 0.5,C4 2",
+  "İyi ki Doğdun": "G4 0.75,G4 0.25,A4 1,G4 1,C5 1,B4 2,G4 0.75,G4 0.25,A4 1,G4 1,D5 1,C5 2,G4 0.75,G4 0.25,G5 1,E5 1,C5 1,B4 1,A4 1,F5 0.75,F5 0.25,E5 1,C5 1,D5 1,C5 2",
+  "Greensleeves (sağ el)": "A4 1,[Am]C5 2,D5 1,[Am]E5 1.5,F5 0.5,E5 1,[G]D5 2,B4 1,[G]G4 1.5,A4 0.5,B4 1,[Am]C5 2,A4 1,[Am]A4 1.5,G#4 0.5,A4 1,[E]B4 2,G#4 1,[E]E4 2,A4 1,[Am]C5 2,D5 1,[Am]E5 1.5,F5 0.5,E5 1,[G]D5 2,B4 1,[G]G4 1.5,A4 0.5,B4 1,[Am]C5 1.5,B4 0.5,A4 1,[E]G#4 1.5,F#4 0.5,G#4 1,[Am]A4 3,[Am]A4 3",
+  "Greensleeves (sol el)": "[Am]A2 1,E3 1,A3 1,[Am]A2 1,E3 1,A3 1,[G]G2 1,D3 1,G3 1,[G]G2 1,D3 1,G3 1,[Am]A2 1,E3 1,A3 1,[Am]A2 1,E3 1,A3 1,[E]E2 1,B2 1,E3 1,[E]E2 1,B2 1,E3 1,[Am]A2 1,E3 1,A3 1,[Am]A2 1,E3 1,A3 1,[G]G2 1,D3 1,G3 1,[G]G2 1,D3 1,G3 1,[Am]A2 1,E3 1,A3 1,[E]E2 1,B2 1,E3 1,[Am]A2 1,E3 1,A3 1,[Am]A2 1,E3 1,A3 1"
+};
+// Ödevler: sağ ve sol el ayrı yazılır. + aynı anda basılan notalar, - es demektir
+const ODEVLER = {
+  "Urfalıyam Ezelden": {
+    sag:"- 1,D5 .5,D5 .5,D5 1,D5 1,D5 2,D5 .5,C5 .5,C5 .5,B4 .5,B4 1,C5 .5,B4 .5,B4 1,D5 1,D5 2,D5 .5,C5 .5,C5 .5,B4 .5,B4 1,C5 .5,B4 .5,B4 1,D5 1,D5 .5,B4 .5,C5 1,C5 .5,B4 .5,B4 .5,A4 .5,A4 1,B4 .5,A4 .5,A4 1,C5 1,C5 .5,B4 1,A4 .5,C5 .5,B4 .5,B4 .5,A4 .5,A4 6,- 2,- 1,E5 .5,E5 .5,E5 1,E5 .5,D5 .5,D5 2,D5 .5,C5 .5,C5 .5,B4 .5,B4 1,C5 .5,B4 .5,B4 1,D5 1,D5 2,D5 .5,C5 .5,C5 .5,B4 .5,B4 1,C5 .5,B4 .5,B4 1,D5 1,D5 .5,B4 .5,C5 1,C5 .5,B4 .5,B4 .5,A4 .5,A4 1,B4 .5,A4 .5,A4 1,C5 1,C5 .5,B4 1,A4 .5,C5 .5,B4 .5,B4 .5,A4 .5,A4 6,- 2",
+    sol:"G3+D4 4,G3+D4 4,G3+D4 4,G3+D4 4,G3+D4 4,A3+E4 4,A3+E4 4,A3+E4 4,A3+E4 6,- 2,A3+E4 4,G3+D4 4,G3+D4 4,G3+D4 4,G3+D4 4,A3+E4 4,A3+E4 4,A3+E4 4,A3+E4 6,- 2",
+    suslu:"- 1,D5 .5,D5 .5,D5 1,D5 1,D5 .25,E5 .25,C5 .25,E5 .25,D5 1,D5 .25,E5 .25,C5 .5,C5 .25,D5 .25,B4 .5,B4 1,C5 .25,D5 .25,B4 .5,B4 1,D5 1,D5 1.5,- .5,D5 .25,E5 .25,C5 .5,C5 .25,D5 .25,B4 .5,B4 1,C5 .25,D5 .25,B4 .5,B4 1,D5 1,D5 .5,B4 .25,D5 .25,C5 1,C5 .25,D5 .25,B4 .5,B4 .25,C5 .25,A4 .5,A4 1,B4 .25,C5 .25,A4 .5,A4 1,C5 1,C5 .25,D5 .25,B4 1,C5 .25,A4 .25,C5 .25,D5 .25,B4 .5,B4 .25,C5 .25,A4 .5,A4 6,- 2,- 1,E5 .5,E5 .5,E5 1,E5 .5,D5 .5,D5 .25,E5 .25,C5 .25,E5 .25,D5 1,D5 .25,E5 .25,C5 .5,C5 .25,D5 .25,B4 .5,B4 1,C5 .25,D5 .25,B4 .5,B4 1,D5 1,D5 1.5,- .5,D5 .25,E5 .25,C5 .5,C5 .25,D5 .25,B4 .5,B4 1,C5 .25,D5 .25,B4 .5,B4 1,D5 1,D5 .5,B4 .25,D5 .25,C5 1,C5 .25,D5 .25,B4 .5,B4 .25,C5 .25,A4 .5,A4 1,B4 .25,C5 .25,A4 .5,A4 1,C5 1,C5 .25,D5 .25,B4 1,C5 .25,A4 .25,C5 .25,D5 .25,B4 .5,B4 .25,C5 .25,A4 .5,A4 6,- 2"}
+};
+for(const ad in AILE.odevler||{})if(!ODEVLER[ad])ODEVLER[ad]=AILE.odevler[ad];
+let ILK = 60, SON = 83;            // ekrandaki tuşlar; şarkıya göre kendiliğinden ayarlanır
+
+/* ============ 2) NOTA ALGILAMA (mikrofon) ============ */
+// Sesin perdesini bulur (McLeod yöntemi). Dönen: MIDI nota numarası ya da null
+function perdeBul(b, sr){
+  const n=b.length, max=Math.floor(sr/75), d=new Float32Array(max+1);
+  for(let l=0;l<=max;l++){
+    let ac=0,m=0;
+    for(let i=0;i<n-l;i++){ac+=b[i]*b[i+l]; m+=b[i]*b[i]+b[i+l]*b[i+l];}
+    d[l]=m?2*ac/m:0;
+  }
+  const tepe=[]; let l=1;
+  while(l<max&&d[l]>0)l++;
+  while(l<max){
+    while(l<max&&d[l]<=0)l++;
+    let e=l;
+    while(l<max&&d[l]>0){if(d[l]>d[e])e=l; l++;}
+    if(e>0&&e<max&&d[e]>=d[e-1]&&d[e]>=d[e+1])tepe.push(e);
+  }
+  if(!tepe.length)return null;
+  const enb=Math.max(...tepe.map(t=>d[t]));
+  if(enb<0.8)return null;
+  const t=tepe.find(t=>d[t]>=0.9*enb), a=d[t-1],o=d[t],c=d[t+1];
+  const lag=t+((a-c)/(2*(a-2*o+c))||0);
+  return Math.round(69+12*Math.log2(sr/lag/440));
+}
+// Ne zaman YENİ bir tuşa basıldığına karar verir (aynı nota iki kez basılsa da)
+class Algilayici{
+  constructor(sr){this.sr=sr;this.gec=[];this.son=null;this.aday=null;this.say=0;this.vurus=-1e9;this.bekliyor=false;}
+  isle(b,ms){
+    let k=0; for(const x of b)k+=x*x;
+    const ses=Math.sqrt(k/b.length), enaz=this.gec.length?Math.min(...this.gec):0;
+    this.gec.push(ses); if(this.gec.length>6)this.gec.shift();
+    if(ses<0.008){this.son=null;this.say=0;return null;}
+    if(ses>enaz*1.4&&ms-this.vurus>150){this.vurus=ms;this.bekliyor=true;this.say=0;}
+    if(ms-this.vurus<50)return null;
+    const p=perdeBul(b,this.sr);
+    if(p===null){this.say=0;return null;}
+    if(p===this.aday)this.say++; else{this.aday=p;this.say=1;}
+    if((this.bekliyor&&this.say>=3)||(p!==this.son&&this.say>=5)){
+      this.bekliyor=false;this.son=p;return p;
+    }
+    return null;
+  }
+}
+
+addEventListener("error",e=>{const d=document.getElementById("durum");if(d&&e.message)d.textContent="Hata: "+e.message+" ("+e.lineno+")";});
+/* ============ 3) OYUN ============ */
+const $=id=>document.getElementById(id), c=$("c"), x=c.getContext("2d");
+const HARF={C:0,D:2,E:4,F:5,G:7,A:9,B:11}, AD=["Do","","Re","","Mi","Fa","","Sol","","La","","Si"];
+const tamAd=m=>m%12===10?"Si♭":AD[m%12]||AD[m%12-1]+"♯";
+let tusNota={},notaTus={};
+function tusla(){
+  tusNota={};notaTus={};let m=TEMEL;
+  const harf=k=>({Semicolon:"Ş",Quote:"İ",BracketLeft:"Ğ",BracketRight:"Ü",Backslash:","}[k]||k.slice(-1)),koy=(k,n)=>{tusNota[k]=n;notaTus[n]=harf(k);};
+  BEYAZ.forEach((k,i)=>{koy(k,m);m++;if(siyah(m)){if(SIYAH[i+1])koy(SIYAH[i+1],m);m++;}});
+}
+const siyah=m=>[1,3,6,8,10].includes(m%12);
+const notaNo=s=>HARF[s[0]]+(s[1]==="#"?1:s[1]==="b"?-1:0)+12*(+s.slice(-1)+1);
+
+/* Oyuncu seçimi. Fotoğraf ve yıldızlar yalnızca bu bilgisayarda, bu tarayıcıda saklanır */
+let T=OYUNCULAR[0],fotoKime=null;
+const gecici={};
+const oku=k=>{try{return localStorage.getItem(k)??gecici[k];}catch(e){return gecici[k];}};
+const yaz=(k,v)=>{gecici[k]=v;try{localStorage.setItem(k,v);}catch(e){}};
+const foto=o=>oku("foto-"+o.ad);
+function yuzKoy(el,o){const f=foto(o);el.textContent=f?"":o.resim;el.style.backgroundImage=f?`url(${f})`:"";}
+function kartlar(){
+  $("hediye").hidden=!AILE.oyuncular;
+  $("kartlar").replaceChildren(...OYUNCULAR.map(o=>{
+    const d=document.createElement("div"),k=document.createElement("button"),y=document.createElement("div"),f=document.createElement("button");
+    d.className="oyuncu";k.className="kart";y.className="resim";f.className="fotosec";
+    k.style.background=o.kart;k.style.color=o.koyu;yuzKoy(y,o);k.append(y,o.ad);k.onclick=()=>sec(o);
+    f.textContent=foto(o)?"Fotoğrafı değiştir":"Fotoğraf ekle";f.onclick=()=>{fotoKime=o;$("dosya").value="";$("dosya").click();};
+    d.append(k,f);return d;
+  }));
+}
+function yildizYaz(){const n=+oku("yildiz-"+T.ad)||0;$("baslik").textContent=T.ad+(n?" · ⭐ "+n:"");}
+function sec(o){
+  T=o;const r=document.documentElement.style;
+  r.setProperty("--zemin",o.zemin);r.setProperty("--koyu",o.koyu);r.setProperty("--nota",o.nota);r.setProperty("--yazi",o.yazi);
+  yuzKoy($("yuz"),o);yildizYaz();yukle();$("secim").hidden=true;
+  durum(`Merhaba ${o.ad}! Şarkını seç, sonra Başla'ya bas.`);
+}
+/* ---- Aile paketi: isimler, renkler, fotoğraflar ve eklenen şarkılar tek dosyada ---- */
+const paketYaz=m=>$("paketDurum").textContent=m;
+paketYaz(AILE.oyuncular?"Sürüm "+SURUM:"Sana bir aile paketi geldiyse \"Aile paketi yükle\"ye bas.");
+$("hediye").onclick=()=>{
+  const fotolar={};for(const o of OYUNCULAR)if(foto(o))fotolar[o.ad]=foto(o);
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({tur:"piyano-aile",oyuncular:OYUNCULAR,odevler:AILE.odevler||{},fotolar,sarkilar:yuklenen})],{type:"application/json"}));
+  a.download="piyano-aile-"+OYUNCULAR[0].ad.toLocaleLowerCase("tr").replace(/[^a-z0-9]+/gi,"-")+".json";a.click();
+};
+// Eski "hediye" html dosyasındaki bilgileri de okuyabilir (dosyadaki kodu ÇALIŞTIRMAZ, yalnızca veriyi ayıklar)
+function hediyeOku(h){
+  const al=(ad,son)=>{const m=h.match(new RegExp("const "+ad+" = ("+son+");"));return m?m[1]:null;};
+  const coz=t=>t?JSON.parse(t.replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":')):null;
+  const g=al("GOMULU","\\{.*\\}"),v=g?JSON.parse(g):{},{__sarkilar,...fotolar}=v;
+  return {tur:"piyano-aile",oyuncular:coz(al("OYUNCULAR","\\[[\\s\\S]*?\\n\\]")),odevler:coz(al("ODEVLER","\\{[\\s\\S]*?\\n\\}"))||{},fotolar,sarkilar:__sarkilar||{}};
+}
+function paketDenetle(p){   // bozuk ya da beklenmedik içerik kabul edilmez
+  const renk=c=>/^#[0-9a-f]{6}$/i.test(c),nesne=v=>v&&typeof v==="object"&&!Array.isArray(v);
+  if(!nesne(p)||p.tur!=="piyano-aile"||!Array.isArray(p.oyuncular)||!p.oyuncular.length||p.oyuncular.length>12)throw Error("Bu bir aile paketi değil.");
+  const oyuncular=p.oyuncular.map(o=>{
+    if(typeof o.ad!=="string"||!["zemin","kart","koyu","nota","sonra","yazi"].every(k=>renk(o[k])))throw Error("Paketteki bir oyuncu bozuk.");
+    const y={ad:o.ad.slice(0,40),resim:String(o.resim||"🎹").slice(0,8)};for(const k of ["zemin","kart","koyu","nota","sonra","yazi"])y[k]=o[k];
+    if(Array.isArray(o.sol)&&o.sol.length===2&&o.sol.every(renk)){y.sol=o.sol;y.solAd=String(o.solAd||"").slice(0,20);}
+    return y;});
+  const fotolar={},sarkilar={},odevler={},iz=/^(\s*(\[[^\]]{1,8}\])?(-|[A-G][#b]?\d(\+[A-G][#b]?\d)*) \d*\.?\d+\s*(,|$))+$/;
+  for(const [k,f] of Object.entries(p.fotolar||{}))if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(f))fotolar[k]=f;
+  for(const [k,v] of Object.entries(p.sarkilar||{}))if(nesne(v)&&Array.isArray(v.n)&&v.n.length&&v.n.every(n=>Array.isArray(n)&&n.slice(0,3).every(Number.isFinite)&&n[0]>=0&&n[0]<=127))sarkilar[k]={n:v.n,tempo:+v.tempo||100};
+  for(const [k,v] of Object.entries(p.odevler||{}))if(nesne(v)&&["sag","sol"].every(e=>iz.test(v[e]))&&["tek","suslu"].every(e=>!v[e]||iz.test(v[e])))odevler[k]={tek:v.tek,sag:v.sag,sol:v.sol,suslu:v.suslu};
+  return {oyuncular,fotolar,sarkilar,odevler};
+}
+$("paketAl").onclick=()=>{$("paketDosya").value="";$("paketDosya").click();};
+$("paketDosya").onchange=async e=>{
+  const d=e.target.files[0];if(!d)return;
+  try{
+    const m=await d.text();let ham;
+    try{ham=/^\s*</.test(m)?hediyeOku(m):JSON.parse(m);}catch(h){throw Error("Bu dosya okunamadı.");}
+    const p=paketDenetle(ham),ayni=(AILE.oyuncular||[]).map(o=>o.ad).join()===p.oyuncular.map(o=>o.ad).join();
+    try{
+      localStorage.setItem("aile",JSON.stringify({oyuncular:p.oyuncular,odevler:p.odevler}));
+      for(const k in p.fotolar)localStorage.setItem("foto-"+k,p.fotolar[k]);
+      localStorage.setItem("sarkilar",JSON.stringify({...(ayni?yuklenen:{}),...p.sarkilar}));   // başka ailenin şarkıları karışmasın
+    }catch(h){throw Error("Tarayıcı kaydetmeye izin vermedi. Gizli pencerede olmadığından emin ol.");}
+    location.reload();
+  }catch(h){paketYaz("Yüklenemedi: "+h.message);}
+};
+$("degis").onclick=()=>{yukle();kartlar();$("secim").hidden=false;};
+$("dosya").onchange=async e=>{
+  const d=e.target.files[0];if(!d)return;
+  try{
+    const b=await createImageBitmap(d),k=Math.min(b.width,b.height),c2=document.createElement("canvas");c2.width=c2.height=400;
+    c2.getContext("2d").drawImage(b,(b.width-k)/2,(b.height-k)*0.3,k,k,0,0,400,400);
+    yaz("foto-"+fotoKime.ad,c2.toDataURL("image/jpeg",0.85));kartlar();
+  }catch(h){alert("Bu fotoğraf açılamadı. JPG ya da PNG bir fotoğraf dene.");}
+};
+{
+  const grup=(ad,l)=>{const g=document.createElement("optgroup");g.label=ad;for(const s of l)g.append(new Option(s,s));$("sarki").append(g);};
+  grup("Şarkılar",Object.keys(SARKILAR));
+  const o=[];
+  for(const ad in ODEVLER){
+    const {tek,sag,sol,suslu}=ODEVLER[ad],ekle=(e,v)=>{o.push(ad+" ("+e+")");SARKILAR[ad+" ("+e+")"]=v;};
+    if(tek)ekle("tek el",tek);else{ekle("sağ el",sag);ekle("sol el","|"+sol);}
+    ekle("iki el",sag+"|"+sol);
+    if(suslu)ekle("süslü, sağ el",suslu);
+  }
+  grup("Yeni parçalar",o);
+}
+/* ============ MIDI dosyasından şarkı yükleme ============ */
+// Dönen: {n:[[nota, başlangıç, süre, sol el mi]...], tempo}. Süreler dörtlük nota cinsinden
+function midiOku(tampon){
+  const d=new DataView(tampon);let p=0;
+  const yazi=n=>{let r="";for(let i=0;i<n;i++)r+=String.fromCharCode(d.getUint8(p++));return r;};
+  const say=()=>{let v=0,b;do{b=d.getUint8(p++);v=v<<7|b&127;}while(b&128);return v;};
+  if(yazi(4)!=="MThd")throw Error("Bu bir MIDI dosyası değil.");
+  const boy=d.getUint32(p);p+=4;const son=p+boy;p+=2;const izSay=d.getUint16(p);p+=2;const bolum=d.getUint16(p);p=son;
+  if(bolum&0x8000)throw Error("Bu MIDI türü desteklenmiyor.");
+  let tempo=0;const izler=[];
+  for(let i=0;i<izSay&&p+8<=d.byteLength;i++){
+    const ad=yazi(4),bit=d.getUint32(p)+p+4;p+=4;
+    if(ad!=="MTrk"){p=bit;continue;}
+    let z=0,durumB=0;const acik={},kanal={};
+    while(p<bit){
+      z+=say();let b=d.getUint8(p);
+      if(b&128){p++;if(b<0xf0)durumB=b;}else b=durumB;
+      if(b===0xff){const tur=d.getUint8(p++),u=say();if(tur===0x51&&!tempo)tempo=Math.round(6e7/(d.getUint8(p)<<16|d.getUint8(p+1)<<8|d.getUint8(p+2)));p+=u;continue;}
+      if(b>=0xf0){p+=say();continue;}
+      const t=b>>4,k=b&15,a=d.getUint8(p++),v=t===12||t===13?0:d.getUint8(p++);
+      if(k===9||(t!==8&&t!==9))continue;
+      const an=k+":"+a;
+      if(acik[an]!==undefined){(kanal[k]??=[]).push([a,acik[an]/bolum,(z-acik[an])/bolum]);delete acik[an];}
+      if(t===9&&v>0)acik[an]=z;
+    }
+    p=bit;izler.push(...Object.values(kanal));
+  }
+  if(!izler.length)throw Error("Dosyada nota bulunamadı.");
+  const ort=l=>l.reduce((t,n)=>t+n[0],0)/l.length;
+  let sag,sol;
+  if(izler.length===1){sag=izler[0].filter(n=>n[0]>=60);sol=izler[0].filter(n=>n[0]<60);if(!sag.length){sag=sol;sol=[];}}
+  else [sag,sol]=izler.slice(0,2).sort((a,b)=>ort(b)-ort(a));   // ince olan sağ el
+  const yuv=x=>Math.round(x*8)/8,n=[],var_=new Set();
+  [[sag,false],[sol,true]].forEach(([l,s])=>l.forEach(([m,b,u])=>{const k=m+"@"+yuv(b);if(!var_.has(k)){var_.add(k);n.push([m,yuv(b),Math.max(0.125,yuv(u)),s]);}}));
+  const ilk=Math.min(...n.map(k=>k[1]));n.forEach(k=>k[1]-=ilk);   // baştaki boşluğu at
+  return {n,tempo:tempo||100,iz:izler.length};
+}
+/* ============ MusicXML / MXL (Audiveris, MuseScore) okuma ============ */
+async function mxlAc(tampon){   // .mxl sıkıştırılmış bir pakettir; içindeki notayı çıkarır
+  const d=new DataView(tampon),yazi=(p,n)=>new TextDecoder().decode(new Uint8Array(tampon,p,n));
+  let e=d.byteLength-22;while(e>=0&&d.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw Error("MXL dosyası bozuk görünüyor.");
+  let p=d.getUint32(e+16,true);
+  for(let i=d.getUint16(e+10,true);i>0;i--){
+    const tur=d.getUint16(p+10,true),boy=d.getUint32(p+20,true),nl=d.getUint16(p+28,true),yer=d.getUint32(p+42,true),ad=yazi(p+46,nl);
+    p+=46+nl+d.getUint16(p+30,true)+d.getUint16(p+32,true);
+    if(ad.startsWith("META-INF")||!/\.(xml|musicxml)$/i.test(ad))continue;
+    const bas=yer+30+d.getUint16(yer+26,true)+d.getUint16(yer+28,true),veri=new Uint8Array(tampon,bas,boy);
+    if(!tur)return new TextDecoder().decode(veri);
+    return new Response(new Blob([veri]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  }
+  throw Error("Dosyanın içinde nota bulunamadı.");
+}
+function xmlOku(metin){
+  const b=new DOMParser().parseFromString(metin,"text/xml");
+  if(b.querySelector("parsererror")||!b.querySelector("part"))throw Error("Bu nota dosyası okunamadı.");
+  const sayi=(e,k,v=0)=>{const q=e.querySelector(k);return q?+q.textContent:v;},n=[];
+  let tempo=0;
+  [...b.querySelectorAll("part")].slice(0,2).forEach((part,pi)=>{
+    let bol=1,olcu=0;const bag={};
+    for(const m of part.children){
+      let z=olcu,son=olcu,onceki=olcu;
+      for(const o of m.children){
+        if(o.tagName==="attributes")bol=sayi(o,"divisions",bol);
+        const sd=o.tagName==="sound"?o:o.querySelector?.("sound[tempo]");if(sd&&!tempo)tempo=+sd.getAttribute("tempo")||0;
+        const u=sayi(o,"duration")/bol;
+        if(o.tagName==="backup")z-=u;
+        else if(o.tagName==="forward")z+=u;
+        else if(o.tagName==="note"&&!o.querySelector("grace")){
+          const akor=!!o.querySelector("chord"),bas=akor?onceki:z,ps=o.querySelector("pitch");
+          if(ps){
+            const a=HARF[ps.querySelector("step").textContent.trim()]+sayi(ps,"alter")+12*(sayi(ps,"octave")+1),sol=pi===1||sayi(o,"staff",1)===2;
+            const an=a+(sol?"L":"");
+            if(o.querySelector('tie[type="stop"]')&&bag[an]&&Math.abs(bag[an][1]+bag[an][2]-bas)<0.01)bag[an][2]+=u;
+            else n.push(bag[an]=[a,bas,u,sol]);
+          }
+          if(!akor){onceki=z;z+=u;}
+        }
+        son=Math.max(son,z);
+      }
+      olcu=son;
+    }
+  });
+  if(!n.length)throw Error("Dosyada nota bulunamadı.");
+  const ilk=Math.min(...n.map(k=>k[1]));n.forEach(k=>k[1]-=ilk);
+  return {n,tempo:tempo||90,iz:1};
+}
+async function sarkiOku(d){
+  const t=await d.arrayBuffer(),b=new Uint8Array(t,0,Math.min(4,t.byteLength));
+  if(b[0]===0x50&&b[1]===0x4b)return xmlOku(await mxlAc(t));
+  if(/\.(xml|musicxml)$/i.test(d.name))return xmlOku(new TextDecoder().decode(t));
+  if(/\.(omr|pdf|mp3|mp4|wav)$/i.test(d.name))throw Error("Bu dosya türü olmaz. .mxl ya da .mid dosyasını seç.");
+  return midiOku(t);
+}
+let yuklenen=null;
+function yuklenenler(){
+  let v={};try{v=JSON.parse(oku("sarkilar")||"{}");}catch(e){}
+  yuklenen={...v};
+  document.getElementById("benim")?.remove();
+  const l=Object.keys(yuklenen);if(!l.length)return;
+  const g=document.createElement("optgroup");g.id="benim";g.label="Yüklediklerim";
+  for(const ad of l){SARKILAR[ad]=yuklenen[ad];g.append(new Option(ad,ad));}
+  $("sarki").append(g);
+}
+yuklenenler();
+$("yukle").onclick=()=>{$("midiDosya").value="";$("midiDosya").click();};
+$("midiDosya").onchange=async e=>{
+  const d=e.target.files[0];if(!d)return;
+  try{
+    const v=await sarkiOku(d),ad=d.name.replace(/\.(midi?|mxl|xml|musicxml)$/i,"").replace(/[_-]+/g," ").trim()||"Şarkı";
+    yaz("sarkilar",JSON.stringify({...yuklenen,[ad]:v}));yuklenenler();$("sarki").value=ad;yukle();
+    durum(`"${ad}" yüklendi: ${v.n.length} nota.`+(v.iz>2?" Dosyada çok çalgı var, ilk ikisi alındı. Karışık gelirse piyano düzenlemesini bul.":" Önce Dinle'ye bas."));
+  }catch(h){durum("Yüklenemedi: "+h.message);}
+};
+
+let sonu=0,dinliyor=false,TEMEL=60,notalar=[],sira=0,t=0,oynuyor=false,yanlis=0,onceki=0;
+const parla={};                    // tuş -> {renk, bitiş}
+const durum=s=>$("durum").textContent=s;
+
+function yukle(){
+  notalar=[];sonu=0;
+  const v=SARKILAR[$("sarki").value];
+  if(typeof v==="object"){for(const [m,bas,sure,sol] of v.n){notalar.push({m,bas,sure,sol,hal:""});sonu=Math.max(sonu,bas+sure);}}
+  else v.split("|").forEach((iz,el)=>{
+    let b=0;
+    for(const s of iz.split(",")){
+      if(!s.trim())continue;
+      const [,akor,n,u]=s.trim().match(/^(?:\[(.+?)\])?(\S+) (\S+)$/);
+      if(n!=="-")n.split("+").forEach((k,i)=>notalar.push({akor:i?"":akor,m:notaNo(k),bas:b,sure:+u,hal:"",sol:el===1}));
+      b+=+u;
+    }
+    sonu=Math.max(sonu,b);
+  });
+  notalar.sort((a,b)=>a.bas-b.bas||a.m-b.m);
+  const ms=notalar.map(n=>n.m),ek=+$("oktav").value;
+  ILK=Math.floor(Math.min(...ms)/12)*12;SON=Math.max(ILK+23,Math.floor(Math.max(...ms)/12)*12+11);TEMEL=Math.min(...ms);if(siyah(TEMEL))TEMEL--;tusla();
+  ILK-=ek;SON+=ek;boyut();
+  sira=0;t=-4;yanlis=0;dinliyor=false;$("dinle").textContent="Dinle";adim=-1;$("test").textContent="Piyano testi";oynuyor=false;$("basla").textContent="Başla";
+}
+function dinle(){
+  if(dinliyor){yukle();return;}
+  yukle();sesAc();t=-1;dinliyor=true;$("dinle").textContent="Durdur";$("dinle").blur();durum("Dinle, notaları takip et…");
+}
+/* Piyano testi: bağlantının her parçasını sırayla dener */
+let adim=-1,testSay=0,sonBas={m:0,z:0},testKaynak="";
+const ADIMLAR=[
+  {yazi:"Piyanoda istediğin bir tuşa bas.",ok:()=>true},
+  {yazi:"Orta Do'ya bas (ekranda renkli yanan tuş).",hedef:60,ok:m=>m===60},
+  {yazi:"Aynı Do'ya iki kez bas.",hedef:60,ok:m=>m===60&&++testSay>=2},
+  {yazi:"Siyah tuşu dene: Sol♯ (ekranda renkli).",hedef:68,ok:m=>m===68},
+  {yazi:"Do ile Mi'ye aynı anda bas.",hedef:60,kablo:true,ok:(m,z)=>{const c=z-sonBas.z<250&&[m,sonBas.m].sort().join()==="60,64";sonBas={m,z};return c;}}
+];
+const adimYaz=on=>durum(`${on} Test ${adim+1}/${ADIMLAR.length}: ${ADIMLAR[adim].yazi}`);
+function test(){
+  if(adim>=0){adim=-1;$("test").textContent="Piyano testi";durum("Test kapatıldı.");return;}
+  if(!$("midi").classList.contains("acik")&&!$("mik").classList.contains("acik"))return durum("Önce \"Kabloyla bağlan\"a ya da \"Mikrofonu aç\"a bas, sonra testi başlat.");
+  $("sarki").selectedIndex=0;yukle();adim=0;testSay=0;$("test").textContent="Testi kapat";$("test").blur();adimYaz("");
+}
+function testBas(m,kaynak){
+  testKaynak=kaynak;const a=ADIMLAR[adim],ok=a.ok(m,performance.now());
+  parla[m]={renk:ok||!a.hedef||m===a.hedef||(a.kablo&&m===64)?"#4fc37a":"#e5383b",bitis:performance.now()+400};
+  const ad=tamAd(m)+(Math.floor(m/12)-1);
+  if(!ok){
+    if(a.hedef&&m!==a.hedef&&!a.kablo)durum(`Gelen nota: ${ad}. Beklenen: ${tamAd(a.hedef)}${Math.floor(a.hedef/12)-1}. ${(m-a.hedef)%12===0?"Nota doğru ama oktavı farklı.":a.yazi}`);
+    return;
+  }
+  adim++;testSay=0;
+  if(ADIMLAR[adim]?.kablo&&kaynak==="mik")adim++;
+  if(adim>=ADIMLAR.length){adim=-1;$("test").textContent="Piyano testi";durum("✅ Test tamam, piyano hazır! "+(kaynak==="mik"?"(Mikrofonla notalar tek tek algılanır, akor çalınmaz.)":"Başla'ya basabilirsin."));}
+  else adimYaz(`✓ ${ad} geldi.`);
+}
+const dokunmatik=matchMedia("(pointer:coarse)").matches;
+function basla(){yukle();oynuyor=true;$("basla").textContent="Baştan";$("basla").blur();durum(notalar.some(n=>n.sol)&&notalar.some(n=>!n.sol)?(T.solAd||"Sarı")+" notalar sol el, diğerleri sağ el. Aynı hizadakilere birlikte bas!":"Sıradaki nota çizgiye gelince tuşuna bas!");}
+function bitir(){
+  oynuyor=false;$("basla").textContent="Tekrar çal";
+  const d=notalar.filter(n=>n.hal==="dogru").length,o=d/(notalar.length+yanlis);
+  const y=o>0.9?3:o>0.7?2:1;yaz("yildiz-"+T.ad,(+oku("yildiz-"+T.ad)||0)+y);yildizYaz();
+  durum((o>0.9?"⭐⭐⭐ Harika!":o>0.7?"⭐⭐ Çok güzel!":"⭐ Güzel deneme!")+` ${d} doğru, ${yanlis} yanlış.`);
+}
+function bas(m,kaynak){
+  if(!$("secim").hidden||dinliyor)return;
+  if(adim>=0&&kaynak!=="ekran")return testBas(m,kaynak);
+  if(!oynuyor&&kaynak!=="ekran")durum("Piyanodan gelen nota: "+tamAd(m)+(Math.floor(m/12)-1));
+  let iyi=!oynuyor;
+  if(oynuyor){
+    const bekle=$("mod").value==="bekle",pay=bekle?1:0.5;
+    // Mikrofon bazen oktavı karıştırır; bu yüzden orada sadece nota adına bakılır
+    const ayni=n=>n.m===m||(kaynak==="mik"&&(n.m-m)%12===0);
+    const aday=(bekle?grup():notalar.slice(sira)).find(n=>!n.hal&&ayni(n)&&Math.abs(n.bas-t)<=pay);
+    if(aday){
+      aday.hal="dogru";m=aday.m;iyi=true;
+      // Mikrofon akoru ayıramaz: akorun bir notasını duyması yeterli sayılır
+      if(kaynak==="mik")notalar.forEach(n=>{if(n.bas===aday.bas&&!n.hal)n.hal="dogru";});
+    }
+    else if(grup().some(ayni)||t<-1){return;}   // doğru nota ama çok erken: ceza yok
+    else{yanlis++;const g=grup().filter(n=>!n.hal),y=g.find(n=>(m-n.m)%12===0);
+      if(g.length)durum(y?`${tamAd(m)} doğru nota, ama ${m>y.m?"daha solda":"daha sağda"} olanı!`:`Bastığın: ${tamAd(m)} · Aranan: ${g.map(n=>tamAd(n.m)).join(" + ")}`);}
+    if(iyi)durum("Doğru! 👏");
+    ilerle();
+  }
+  parla[m]={renk:iyi?"#4fc37a":"#e5383b",bitis:performance.now()+(iyi?300:650)};
+  if(kaynak==="ekran")cal(m);
+}
+const grup=()=>notalar[sira]?notalar.filter(n=>n.bas===notalar[sira].bas):[];   // aynı anda çalınacaklar
+function ilerle(){while(sira<notalar.length&&notalar[sira].hal)sira++; }
+
+/* ============ 4) ÇİZİM ============ */
+const SARI=["#f0b43c","#f8dfa6"];   // sol elin renkleri
+let G,Y,beyazlar,bw;
+function yer(m){
+  const b=beyazlar.filter(k=>k<m).length;
+  return siyah(m)?[b*bw-bw*0.3,bw*0.6]:[b*bw,bw];
+}
+function boyut(){
+  const r=c.getBoundingClientRect(),d=devicePixelRatio||1;
+  G=r.width;Y=r.height;c.width=G*d;c.height=Y*d;x.setTransform(d,0,0,d,0,0);
+  beyazlar=[];for(let m=ILK;m<=SON;m++)if(!siyah(m))beyazlar.push(m);
+  bw=G/beyazlar.length;
+}
+function kutu(a,b,g,y,r,renk){x.fillStyle=renk;if(!x.roundRect||y<=0||g<=0){x.fillRect(a,b,g,Math.max(0,y));return;}x.beginPath();x.roundRect(a,b,g,y,r);x.fill();}
+function ciz(simdi){
+  requestAnimationFrame(ciz);
+  const dt=Math.min(0.1,(simdi-onceki)/1000);onceki=simdi;
+  if(dinliyor){
+    const tempo=SARKILAR[$("sarki").value].tempo||($("sarki").value.startsWith("Üsküdar")?144:$("sarki").value.startsWith("Urfa")?160:100);t+=dt*tempo/60;   // şarkının gerçek hızı
+    while(notalar[sira]&&t>=notalar[sira].bas){const n=notalar[sira++];n.hal="dogru";cal(n.m,n.sure*60/tempo);parla[n.m]={renk:"#4fc37a",bitis:simdi+n.sure*380};}
+    if(t>=sonu){yukle();durum("Şimdi sıra sende! Başla'ya bas.");}
+  }
+  if(oynuyor){
+    t+=dt*$("hiz").value/60;
+    if($("mod").value==="bekle"){if(notalar[sira])t=Math.min(t,notalar[sira].bas);}
+    else for(const n of notalar)if(!n.hal&&t>n.bas+0.5){n.hal="kacti";yanlis++;}
+    ilerle();
+    if(sira>=notalar.length&&t>=sonu)bitir();
+  }
+  document.body.classList.toggle("caliyor",oynuyor||dinliyor);document.body.classList.toggle("dinliyor",dinliyor);
+  const pY=Y*0.34,cizgi=Y-pY,vurus=cizgi/(Y<400?4:5);
+  x.clearRect(0,0,G,Y);x.textAlign="center";
+  for(let i=0;i<=beyazlar.length;i++){x.fillStyle=T.koyu+"12";x.fillRect(i*bw,0,1,cizgi);}
+  x.save();x.beginPath();x.rect(0,0,G,cizgi);x.clip();
+  notalar.forEach(n=>{
+    const alt=cizgi-(n.bas-t)*vurus,h=n.sure*vurus-6;
+    if(alt<0||alt-h>cizgi)return;
+    const [a,g]=yer(n.m);
+    kutu(a+4,alt-h,g-8,h,10,n.hal==="dogru"?"#4fc37a":n.hal==="kacti"?"#e5383b":notalar[sira]&&n.bas===notalar[sira].bas?(n.sol?(T.sol||SARI)[0]:T.nota):n.sol?(T.sol||SARI)[1]:T.sonra);
+    x.fillStyle=T.koyu;x.font=`700 ${Math.min(20,g*0.32,h*0.7)}px ui-rounded,system-ui`;
+    x.fillText(tamAd(n.m),a+g/2,alt-Math.min(12,h*0.25));
+  });
+  x.textAlign="left";x.fillStyle=T.koyu;x.font="700 18px ui-rounded,system-ui";
+  for(const n of notalar)if(n.akor){const y=cizgi-(n.bas-t)*vurus;if(y>0&&y<cizgi+1){x.fillText(n.akor,8,y-8);x.fillRect(0,y,G,1);}}
+  x.textAlign="center";x.restore();
+  x.fillStyle=T.koyu;x.fillRect(0,cizgi-3,G,3);
+  const hedef={};
+  if(adim>=0){const a=ADIMLAR[adim];if(a.hedef)hedef[a.hedef]=T.nota;if(a.kablo)hedef[64]=T.nota;}
+  else if(oynuyor)for(const n of grup())if(!n.hal&&n.bas-t<0.6)hedef[n.m]=n.sol?(T.sol||SARI)[0]:T.nota;
+  const renk=(m,n)=>parla[m]&&parla[m].bitis>simdi?parla[m].renk:hedef[m]||n;
+  for(const m of beyazlar){
+    const [a,g]=yer(m);kutu(a+1,cizgi,g-2,pY-4,[0,0,8,8],renk(m,"#ffffff"));
+    x.fillStyle=T.koyu;x.font=`700 ${Math.min(20,bw*0.32)}px ui-rounded,system-ui`;x.fillText(AD[m%12],a+g/2,Y-18);
+    if(!dokunmatik&&notaTus[m]){x.globalAlpha=0.55;x.font="600 13px system-ui";x.fillText(notaTus[m],a+g/2,Y-42);x.globalAlpha=1;}
+  }
+  for(let m=ILK;m<=SON;m++)if(siyah(m)){const [a,g]=yer(m);kutu(a,cizgi,g,pY*0.6,[0,0,6,6],renk(m,"#22131f"));if(!dokunmatik&&notaTus[m]){x.fillStyle="#ffffffb0";x.font="600 13px system-ui";x.fillText(notaTus[m],a+g/2,cizgi+pY*0.6-10);}}
+}
+
+/* ============ 5) GİRİŞLER ============ */
+let ac;
+const sesAc=()=>{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();return ac;};
+function cal(m,sn=0){
+  sn=Math.max(0.8,sn+0.4);
+  try{const a=sesAc(),o=a.createOscillator(),g=a.createGain();o.type="triangle";o.frequency.value=440*2**((m-69)/12);
+  g.gain.setValueAtTime(0.16,a.currentTime);g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+sn);
+  o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+sn);}catch(e){}   // ses çıkmasa da oyun sürsün
+}
+$("mik").onclick=async()=>{
+  if($("mik").classList.contains("acik"))return;
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const a=sesAc(),an=a.createAnalyser();an.fftSize=2048;a.createMediaStreamSource(s).connect(an);
+    const b=new Float32Array(2048),al=new Algilayici(a.sampleRate);
+    setInterval(()=>{an.getFloatTimeDomainData(b);const m=al.isle(b,performance.now());if(m!==null){bas(m,"mik");}},16);
+    $("mik").classList.add("acik");$("mik").textContent="Mikrofon açık";durum("Seni dinliyorum. Piyanoda bir tuşa bas, adını burada yazacağım.");
+  }catch(e){durum("Mikrofon açılamadı. Tarayıcının mikrofon iznini kontrol et.");}
+};
+$("midi").onclick=async()=>{
+  if(!navigator.requestMIDIAccess)return durum("Bu tarayıcı kablolu bağlantıyı desteklemiyor. Chrome ile aç.");
+  try{
+    const a=await navigator.requestMIDIAccess();
+    const bagla=()=>{
+      let ad=[];a.inputs.forEach(i=>{if(i.state==="disconnected")return;ad.push(i.name);i.onmidimessage=e=>{if((e.data[0]&0xf0)===0x90&&e.data[2]>0)bas(e.data[1],"midi");};});
+      $("midi").classList.toggle("acik",ad.length>0);
+      durum(ad.length?"Bağlandı: "+ad.join(", ")+". Şimdi Piyano testi'ne bas.":"Piyano bulunamadı. Kabloyu tak ve piyanoyu aç, kendiliğinden bağlanır.");
+    };
+    a.onstatechange=bagla;bagla();
+  }catch(e){durum("Kablolu bağlantı izni verilmedi.");}
+};
+// Piyanosuz deneme: bilgisayar klavyesi veya fare
+// Tuşlar her şarkının en pes notasından başlar; harfleri ekrandaki piyanoda yazar
+const BEYAZ=["KeyA","KeyS","KeyD","KeyF","KeyG","KeyH","KeyJ","KeyK","KeyL","Semicolon","Quote","Backslash"],
+      SIYAH=["","KeyW","KeyE","KeyR","KeyT","KeyY","KeyU","KeyI","KeyO","KeyP","BracketLeft","BracketRight"];
+addEventListener("keydown",e=>{const n=tusNota[e.code];if(n&&$("secim").hidden&&!e.repeat&&!e.metaKey&&!e.ctrlKey){e.preventDefault();bas(n,"ekran");}});
+c.onpointerdown=e=>{
+  const px=e.offsetX,py=e.offsetY-(Y-Y*0.34);if(py<0)return;
+  let v=null;for(let m=ILK;m<=SON;m++){const [a,g]=yer(m);if(px>=a&&px<a+g&&(!siyah(m)||py<Y*0.34*0.6))if(v===null||siyah(m))v=m;}
+  if(v!==null)bas(v,"ekran");
+};
+$("basla").onclick=basla;$("dinle").onclick=dinle;$("test").onclick=test;
+$("menu").onclick=()=>{yukle();durum("Şarkını seç, sonra Başla'ya bas.");};$("sarki").onchange=()=>{yukle();$("sarki").blur();};$("oktav").onchange=()=>{yukle();$("oktav").blur();};$("mod").onchange=()=>{yukle();$("mod").blur();};
+addEventListener("resize",boyut);addEventListener("orientationchange",()=>setTimeout(boyut,300));
+if(window.ResizeObserver)new ResizeObserver(boyut).observe($("sahne"));yukle();kartlar();requestAnimationFrame(ciz);
+</script>
+</body>
+</html>
